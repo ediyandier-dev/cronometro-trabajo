@@ -171,7 +171,10 @@ $("enviar").onclick = () => {
     "Importe: " + euros(importe()) + "\n" +
     "Fecha: " + new Date().toLocaleDateString("es-ES") + "\n\n" +
     "Un saludo,\nEdi";
-  const url = "https://wa.me/" + telefono + "?text=" + encodeURIComponent(cuerpo);
+  const movil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const url = movil
+    ? "https://wa.me/" + telefono + "?text=" + encodeURIComponent(cuerpo)
+    : "https://web.whatsapp.com/send?phone=" + telefono + "&text=" + encodeURIComponent(cuerpo);
   window.open(url, "_blank");
 };
 
