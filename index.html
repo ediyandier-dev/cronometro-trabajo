@@ -11,32 +11,59 @@ body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:ce
 h1{font-size:18px;font-weight:500;color:var(--mut);margin:0;text-align:center}
 #time{font-size:clamp(56px,16vw,140px);font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:.02em}
 #importe{font-size:clamp(28px,7vw,48px);font-variant-numeric:tabular-nums;font-weight:600}
-#estado,#usuario{font-size:15px;color:var(--mut);min-height:1.2em;text-align:center}
-.precio{font-size:15px;color:var(--mut);display:flex;align-items:center;gap:8px}
-.precio input{font:inherit;font-size:16px;width:90px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+#estado,#usuario,#aviso,#enlaceCliente{font-size:15px;color:var(--mut);min-height:1.2em;text-align:center;word-break:break-all}
+.precio,.fila-correo{font-size:15px;color:var(--mut);display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center}
+input{font:inherit;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+input[type=number]{width:90px}
+input[type=email],input[type=text]{width:min(260px,70vw)}
 .botones{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
-button{font:inherit;font-size:17px;padding:14px 28px;border-radius:12px;border:2px solid var(--fg);background:var(--btn);color:var(--btnfg);cursor:pointer;min-width:130px}
-button.sec{background:transparent;color:var(--fg)}
+button,a.boton{font:inherit;font-size:17px;padding:14px 28px;border-radius:12px;border:2px solid var(--fg);background:var(--btn);color:var(--btnfg);cursor:pointer;min-width:130px;text-decoration:none;text-align:center;display:inline-block;box-sizing:border-box}
+button.sec,a.sec{background:transparent;color:var(--fg)}
 button:disabled{opacity:.35;cursor:not-allowed}
+#lista{display:flex;flex-direction:column;gap:10px;width:min(560px,100%)}
+.fila{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.fila small{color:var(--mut);word-break:break-all}
+.fila-acciones{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
-<h1>Cronómetro de trabajo</h1>
-<div id="time">00:00:00</div>
-<div id="importe">0,00 €</div>
-<div id="estado">Conectando…</div>
-<div class="precio">
-  Precio por hora
-  <input id="precio" type="number" min="0" step="0.5" inputmode="decimal">
-  €
+<h1 id="titulo">Cronómetro de trabajo</h1>
+
+<!-- Vista de un cronómetro (?t=ID) -->
+<div id="vistaTimer" hidden>
+  <div id="nombre" style="font-size:20px;font-weight:600;text-align:center"></div>
+  <div id="time">00:00:00</div>
+  <div id="importe">0,00 €</div>
+  <div id="estado">Conectando…</div>
+  <div class="precio">
+    Precio por hora
+    <input id="precio" type="number" min="0" step="0.5" inputmode="decimal">
+    €
+  </div>
+  <div class="botones">
+    <button id="iniciar">Iniciar</button>
+    <button id="pausar" class="sec">Pausar</button>
+    <button id="reiniciar" class="sec">Reiniciar</button>
+  </div>
+  <div id="soloEdi" class="fila-correo" hidden>
+    <input id="correo" type="email" placeholder="Correo del cliente">
+    <button id="enviar" class="sec">Enviar resumen</button>
+  </div>
+  <div id="enlaceCliente"></div>
 </div>
-<div class="botones">
-  <button id="iniciar">Iniciar</button>
-  <button id="pausar" class="sec">Pausar</button>
-  <button id="reiniciar" class="sec">Reiniciar</button>
+
+<!-- Lista de cronómetros (sin ?t, solo tú con sesión) -->
+<div id="vistaLista" hidden>
+  <div class="fila-correo">
+    <input id="nuevoNombre" type="text" placeholder="Nombre del proyecto">
+    <button id="crear">Crear cronómetro</button>
+  </div>
+  <div id="lista"></div>
 </div>
-<div id="usuario">Solo lectura</div>
+
+<div id="aviso" hidden></div>
+<div id="usuario"></div>
 <div class="botones">
   <button id="login" class="sec" hidden>Entrar con Google</button>
   <button id="logout" class="sec" hidden>Salir</button>
@@ -58,13 +85,17 @@ firebase.initializeApp({
 });
 
 const OWNER_EMAIL = "ediyandier@gmail.com";
-// El botón de inicio de sesión solo aparece si la dirección lleva ?control
-const MOSTRAR_LOGIN = new URLSearchParams(location.search).has("control");
-const auth = firebase.auth();
-const ref = firebase.database().ref("timers/main");
+const params = new URLSearchParams(location.search);
+const TID = params.get("t");                 // id del cronómetro
+const MOSTRAR_LOGIN = params.has("control"); // muestra el botón solo con ?control
 
-let estado = {running:false, startedAt:0, accumulated:0, precioHora:30};
+const auth = firebase.auth();
+const db = firebase.database();
+const raiz = db.ref("timers");
+
 let esOwner = false;
+let ref = null;
+let estado = {name:"", running:false, startedAt:0, accumulated:0, precioHora:30};
 const $ = id => document.getElementById(id);
 
 function fmt(ms){
@@ -85,7 +116,7 @@ function importe(){
 }
 function estadoTexto(t){ $("estado").textContent = t; }
 
-function pintar(){
+function pintarTimer(){
   $("time").textContent = fmt(elapsed());
   $("importe").textContent = euros(importe());
   if(document.activeElement !== $("precio")){
@@ -95,14 +126,21 @@ function pintar(){
   $("pausar").disabled    = !esOwner || !estado.running;
   $("reiniciar").disabled = !esOwner;
   $("precio").disabled    = !esOwner;
+  $("soloEdi").hidden     = !esOwner;
+  if(esOwner && TID){
+    $("enlaceCliente").textContent = "Enlace para el cliente: " + location.origin + location.pathname + "?t=" + TID;
+  }else{
+    $("enlaceCliente").textContent = "";
+  }
 }
 
 async function guardar(cambios){
   estado = {...estado, ...cambios};
-  pintar();
-  if(!esOwner){ return; }
+  pintarTimer();
+  if(!esOwner || !ref){ return; }
   try{
     await ref.set({
+      name: estado.name || TID,
       running: estado.running,
       startedAt: estado.startedAt,
       accumulated: estado.accumulated,
@@ -119,18 +157,111 @@ $("pausar").onclick    = () => { const t = elapsed(); guardar({running:false, st
 $("reiniciar").onclick = () => guardar({running:false, startedAt:0, accumulated:0});
 $("precio").onchange   = () => {
   const v = parseFloat($("precio").value);
-  if(isNaN(v) || v < 0){ pintar(); return; }
+  if(isNaN(v) || v < 0){ pintarTimer(); return; }
   guardar({precioHora:v});
+};
+
+$("enviar").onclick = () => {
+  const correo = $("correo").value.trim();
+  if(!correo){ estadoTexto("Escribe el correo del cliente."); return; }
+  const asunto = "Resumen de trabajo: " + (estado.name || TID);
+  const cuerpo =
+    "Hola,\n\n" +
+    "Te paso el resumen del trabajo.\n\n" +
+    "Tiempo trabajado: " + fmt(elapsed()) + "\n" +
+    "Precio por hora: " + estado.precioHora + " €\n" +
+    "Importe: " + euros(importe()) + "\n" +
+    "Fecha: " + new Date().toLocaleDateString("es-ES") + "\n\n" +
+    "Un saludo,\nEdi";
+  const url = "https://mail.google.com/mail/?view=cm&fs=1" +
+    "&to=" + encodeURIComponent(correo) +
+    "&su=" + encodeURIComponent(asunto) +
+    "&body=" + encodeURIComponent(cuerpo);
+  window.open(url, "_blank");
+};
+
+function abrirTimer(){
+  ref = db.ref("timers/" + TID);
+  ref.on("value", snap => {
+    const d = snap.val();
+    if(d){
+      estado = {
+        name: d.name || TID,
+        running: !!d.running,
+        startedAt: d.startedAt || 0,
+        accumulated: d.accumulated || 0,
+        precioHora: typeof d.precioHora === "number" ? d.precioHora : 30
+      };
+    }else{
+      estado = {name:TID, running:false, startedAt:0, accumulated:0, precioHora:30};
+    }
+    $("nombre").textContent = estado.name;
+    document.title = estado.name + " · Cronómetro";
+    estadoTexto(estado.running ? "En marcha" : "Parado");
+    pintarTimer();
+  }, () => estadoTexto("Sin acceso a este cronómetro."));
+}
+
+function cargarLista(){
+  raiz.on("value", snap => {
+    const cont = $("lista");
+    cont.textContent = "";
+    snap.forEach(hijo => {
+      const d = hijo.val() || {};
+      const id = hijo.key;
+      const fila = document.createElement("div");
+      fila.className = "fila";
+      const nombre = document.createElement("strong");
+      nombre.textContent = d.name || id;
+      const estadoEl = document.createElement("span");
+      estadoEl.textContent = d.running ? "En marcha" : "Parado";
+      const acciones = document.createElement("div");
+      acciones.className = "fila-acciones";
+      const abrir = document.createElement("a");
+      abrir.className = "boton sec";
+      abrir.href = "?t=" + encodeURIComponent(id) + "&control";
+      abrir.target = "_blank";
+      abrir.textContent = "Abrir";
+      acciones.appendChild(abrir);
+      const enlace = document.createElement("small");
+      enlace.textContent = "Enlace cliente: " + location.origin + location.pathname + "?t=" + id;
+      fila.append(nombre, estadoEl, acciones, enlace);
+      cont.appendChild(fila);
+    });
+  });
+}
+
+$("crear").onclick = async () => {
+  const nombre = $("nuevoNombre").value.trim();
+  if(!nombre || !esOwner){ return; }
+  const id = raiz.push().key;
+  await db.ref("timers/" + id).set({
+    name: nombre, running:false, startedAt:0, accumulated:0, precioHora:30, updatedAt:Date.now()
+  });
+  $("nuevoNombre").value = "";
 };
 
 $("login").onclick = async () => {
   try{
     await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
   }catch(e){
-    estadoTexto("No se pudo iniciar sesión. Revisa el dominio autorizado.");
+    $("aviso").textContent = "No se pudo iniciar sesión. Revisa el dominio autorizado.";
+    $("aviso").hidden = false;
   }
 };
 $("logout").onclick = () => auth.signOut();
+
+function actualizarVistas(){
+  $("vistaTimer").hidden = !TID;
+  $("vistaLista").hidden = !!TID || !esOwner;
+  $("titulo").textContent = TID ? "Cronómetro de trabajo" : "Mis cronómetros";
+  if(!TID && !esOwner){
+    $("aviso").textContent = "Abre el enlace del cronómetro que te han enviado.";
+    $("aviso").hidden = false;
+  }else{
+    $("aviso").hidden = true;
+  }
+}
 
 auth.onAuthStateChanged(user => {
   esOwner = !!(user && user.email === OWNER_EMAIL && user.emailVerified);
@@ -139,31 +270,22 @@ auth.onAuthStateChanged(user => {
   if(esOwner){ $("usuario").textContent = "Sesión: " + user.email; }
   else if(user){ $("usuario").textContent = "Sesión sin permisos: solo lectura"; }
   else { $("usuario").textContent = "Solo lectura"; }
-  pintar();
+  actualizarVistas();
+  if(TID){ pintarTimer(); }
+  else if(esOwner){ cargarLista(); }
 });
 
-ref.on("value", snap => {
-  const d = snap.val();
-  if(d){
-    estado = {
-      running: !!d.running,
-      startedAt: d.startedAt || 0,
-      accumulated: d.accumulated || 0,
-      precioHora: typeof d.precioHora === "number" ? d.precioHora : 30
-    };
-  }else{
-    estado = {running:false, startedAt:0, accumulated:0, precioHora:30};
-  }
-  estadoTexto(estado.running ? "En marcha" : "Parado");
-  pintar();
-}, () => estadoTexto("Sin acceso al cronómetro compartido."));
+if(TID){ abrirTimer(); }
 
 setInterval(() => {
-  $("time").textContent = fmt(elapsed());
-  $("importe").textContent = euros(importe());
+  if(TID){
+    $("time").textContent = fmt(elapsed());
+    $("importe").textContent = euros(importe());
+  }
 }, 250);
 
-pintar();
+actualizarVistas();
+if(TID){ pintarTimer(); }
 </script>
 </body>
 </html>
