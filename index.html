@@ -221,6 +221,25 @@ function cargarLista(){
       abrir.target = "_blank";
       abrir.textContent = "Abrir";
       acciones.appendChild(abrir);
+      const nuevo = document.createElement("input");
+      nuevo.type = "text";
+      nuevo.value = d.name || id;
+      const guardarNombre = document.createElement("button");
+      guardarNombre.className = "sec";
+      guardarNombre.textContent = "Guardar nombre";
+      guardarNombre.onclick = () => {
+        const n = nuevo.value.trim();
+        if(n){ db.ref("timers/" + id + "/name").set(n); }
+      };
+      const borrar = document.createElement("button");
+      borrar.className = "sec";
+      borrar.textContent = "Borrar";
+      borrar.onclick = () => {
+        if(confirm("¿Borrar \"" + (d.name || id) + "\"? Se pierde su tiempo guardado.")){
+          db.ref("timers/" + id).remove();
+        }
+      };
+      acciones.append(nuevo, guardarNombre, borrar);
       const enlace = document.createElement("small");
       enlace.textContent = "Enlace cliente: " + location.origin + location.pathname + "?t=" + id;
       fila.append(nombre, estadoEl, acciones, enlace);
