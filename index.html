@@ -38,7 +38,7 @@ button:disabled{opacity:.35;cursor:not-allowed}
 </div>
 <div id="usuario">Solo lectura</div>
 <div class="botones">
-  <button id="login" class="sec">Entrar con Google</button>
+  <button id="login" class="sec" hidden>Entrar con Google</button>
   <button id="logout" class="sec" hidden>Salir</button>
 </div>
 
@@ -58,6 +58,8 @@ firebase.initializeApp({
 });
 
 const OWNER_EMAIL = "ediyandier@gmail.com";
+// El botón de inicio de sesión solo aparece si la dirección lleva ?control
+const MOSTRAR_LOGIN = new URLSearchParams(location.search).has("control");
 const auth = firebase.auth();
 const ref = firebase.database().ref("timers/main");
 
@@ -132,11 +134,11 @@ $("logout").onclick = () => auth.signOut();
 
 auth.onAuthStateChanged(user => {
   esOwner = !!(user && user.email === OWNER_EMAIL && user.emailVerified);
-  $("login").hidden = !!user;
+  $("login").hidden = !!user || !MOSTRAR_LOGIN;
   $("logout").hidden = !user;
   if(esOwner){ $("usuario").textContent = "Sesión: " + user.email; }
   else if(user){ $("usuario").textContent = "Sesión sin permisos: solo lectura"; }
-  else { $("usuario").textContent = "Solo lectura. Entra con Google para controlar el cronómetro."; }
+  else { $("usuario").textContent = "Solo lectura"; }
   pintar();
 });
 
