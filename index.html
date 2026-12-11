@@ -15,7 +15,7 @@ h1{font-size:18px;font-weight:500;color:var(--mut);margin:0;text-align:center}
 .precio,.fila-correo{font-size:15px;color:var(--mut);display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center}
 input{font:inherit;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
 input[type=number]{width:90px}
-input[type=email],input[type=text]{width:min(260px,70vw)}
+input[type=tel],input[type=text]{width:min(260px,70vw)}
 .botones{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
 button,a.boton{font:inherit;font-size:17px;padding:14px 28px;border-radius:12px;border:2px solid var(--fg);background:var(--btn);color:var(--btnfg);cursor:pointer;min-width:130px;text-decoration:none;text-align:center;display:inline-block;box-sizing:border-box}
 button.sec,a.sec{background:transparent;color:var(--fg)}
@@ -47,8 +47,8 @@ button:disabled{opacity:.35;cursor:not-allowed}
     <button id="reiniciar" class="sec">Reiniciar</button>
   </div>
   <div id="soloEdi" class="fila-correo" hidden>
-    <input id="correo" type="email" placeholder="Correo del cliente">
-    <button id="enviar" class="sec">Enviar resumen</button>
+    <input id="telefono" type="tel" placeholder="WhatsApp del cliente (ej. 34600000000)">
+    <button id="enviar" class="sec">Enviar por WhatsApp</button>
   </div>
   <div id="enlaceCliente"></div>
 </div>
@@ -162,21 +162,16 @@ $("precio").onchange   = () => {
 };
 
 $("enviar").onclick = () => {
-  const correo = $("correo").value.trim();
-  if(!correo){ estadoTexto("Escribe el correo del cliente."); return; }
-  const asunto = "Resumen de trabajo: " + (estado.name || TID);
+  const telefono = $("telefono").value.replace(/\D/g, "");
+  if(!telefono){ estadoTexto("Escribe el WhatsApp del cliente con el prefijo, por ejemplo 34600000000."); return; }
   const cuerpo =
-    "Hola,\n\n" +
-    "Te paso el resumen del trabajo.\n\n" +
+    "Hola, te paso el resumen del trabajo de " + (estado.name || TID) + ".\n\n" +
     "Tiempo trabajado: " + fmt(elapsed()) + "\n" +
     "Precio por hora: " + estado.precioHora + " €\n" +
     "Importe: " + euros(importe()) + "\n" +
     "Fecha: " + new Date().toLocaleDateString("es-ES") + "\n\n" +
     "Un saludo,\nEdi";
-  const url = "https://mail.google.com/mail/?view=cm&fs=1" +
-    "&to=" + encodeURIComponent(correo) +
-    "&su=" + encodeURIComponent(asunto) +
-    "&body=" + encodeURIComponent(cuerpo);
+  const url = "https://wa.me/" + telefono + "?text=" + encodeURIComponent(cuerpo);
   window.open(url, "_blank");
 };
 
