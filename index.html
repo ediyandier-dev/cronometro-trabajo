@@ -5,39 +5,64 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cronómetro de trabajo</title>
 <style>
-:root{--bg:#fff;--fg:#111;--mut:#666;--btn:#111;--btnfg:#fff}
-@media (prefers-color-scheme:dark){:root{--bg:#111;--fg:#f5f5f5;--mut:#999;--btn:#f5f5f5;--btnfg:#111}}
-body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;padding:24px;box-sizing:border-box}
+:root{--bg:#fff;--fg:#111;--mut:#666;--btn:#111;--btnfg:#fff;--line:#ddd}
+@media (prefers-color-scheme:dark){:root{--bg:#111;--fg:#f5f5f5;--mut:#999;--btn:#f5f5f5;--btnfg:#111;--line:#333}}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;padding:24px;box-sizing:border-box}
 h1{font-size:18px;font-weight:500;color:var(--mut);margin:0;text-align:center}
 #time{font-size:clamp(56px,16vw,140px);font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:.02em}
-#estado{font-size:15px;color:var(--mut);min-height:1.2em;text-align:center}
+#importe{font-size:clamp(28px,7vw,48px);font-variant-numeric:tabular-nums;font-weight:600}
+#estado,#usuario{font-size:15px;color:var(--mut);min-height:1.2em;text-align:center}
+.precio{font-size:15px;color:var(--mut);display:flex;align-items:center;gap:8px}
+.precio input{font:inherit;font-size:16px;width:90px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
 .botones{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
 button{font:inherit;font-size:17px;padding:14px 28px;border-radius:12px;border:2px solid var(--fg);background:var(--btn);color:var(--btnfg);cursor:pointer;min-width:130px}
 button.sec{background:transparent;color:var(--fg)}
 button:disabled{opacity:.35;cursor:not-allowed}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <h1>Cronómetro de trabajo</h1>
 <div id="time">00:00:00</div>
+<div id="importe">0,00 €</div>
 <div id="estado">Conectando…</div>
+<div class="precio">
+  Precio por hora
+  <input id="precio" type="number" min="0" step="0.5" inputmode="decimal">
+  €
+</div>
 <div class="botones">
   <button id="iniciar">Iniciar</button>
   <button id="pausar" class="sec">Pausar</button>
   <button id="reiniciar" class="sec">Reiniciar</button>
 </div>
+<div id="usuario">Solo lectura</div>
+<div class="botones">
+  <button id="login" class="sec">Entrar con Google</button>
+  <button id="logout" class="sec" hidden>Salir</button>
+</div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script>
 // Configuración pública del proyecto Firebase "contador-trabajo-75e1d".
 firebase.initializeApp({
+  apiKey: "AIzaSyDOp1N6PLg3kwObnBftWEHoVsASfb43yUk",
+  authDomain: "contador-trabajo-75e1d.firebaseapp.com",
   databaseURL: "https://contador-trabajo-75e1d-default-rtdb.europe-west1.firebasedatabase.app",
-  projectId: "contador-trabajo-75e1d"
+  projectId: "contador-trabajo-75e1d",
+  storageBucket: "contador-trabajo-75e1d.firebasestorage.app",
+  messagingSenderId: "722486808247",
+  appId: "1:722486808247:web:f6fd04f504cb9a52218732"
 });
+
+const OWNER_EMAIL = "ediyandier@gmail.com";
+const auth = firebase.auth();
 const ref = firebase.database().ref("timers/main");
 
-let estado = {running:false, startedAt:0, accumulated:0};
+let estado = {running:false, startedAt:0, accumulated:0, precioHora:30};
+let esOwner = false;
 const $ = id => document.getElementById(id);
 
 function fmt(ms){
@@ -50,39 +75,91 @@ function fmt(ms){
 function elapsed(){
   return estado.accumulated + (estado.running ? Date.now()-estado.startedAt : 0);
 }
-function pintar(){
-  $("time").textContent = fmt(elapsed());
-  $("iniciar").disabled = estado.running;
-  $("pausar").disabled = !estado.running;
+function euros(n){
+  return n.toLocaleString("es-ES",{minimumFractionDigits:2, maximumFractionDigits:2}) + " €";
+}
+function importe(){
+  return elapsed()/3600000 * (estado.precioHora || 0);
 }
 function estadoTexto(t){ $("estado").textContent = t; }
 
-async function guardar(nuevo){
-  estado = nuevo;
+function pintar(){
+  $("time").textContent = fmt(elapsed());
+  $("importe").textContent = euros(importe());
+  if(document.activeElement !== $("precio")){
+    $("precio").value = estado.precioHora;
+  }
+  $("iniciar").disabled   = !esOwner || estado.running;
+  $("pausar").disabled    = !esOwner || !estado.running;
+  $("reiniciar").disabled = !esOwner;
+  $("precio").disabled    = !esOwner;
+}
+
+async function guardar(cambios){
+  estado = {...estado, ...cambios};
   pintar();
+  if(!esOwner){ return; }
   try{
-    await ref.set({...estado, updatedAt: Date.now()});
+    await ref.set({
+      running: estado.running,
+      startedAt: estado.startedAt,
+      accumulated: estado.accumulated,
+      precioHora: estado.precioHora,
+      updatedAt: Date.now()
+    });
   }catch(e){
     estadoTexto("No se pudo guardar el cambio.");
   }
 }
 
-$("iniciar").onclick   = () => guardar({running:true, startedAt:Date.now(), accumulated:estado.accumulated});
-$("pausar").onclick    = () => guardar({running:false, startedAt:0, accumulated:elapsed()});
+$("iniciar").onclick   = () => guardar({running:true, startedAt:Date.now()});
+$("pausar").onclick    = () => { const t = elapsed(); guardar({running:false, startedAt:0, accumulated:t}); };
 $("reiniciar").onclick = () => guardar({running:false, startedAt:0, accumulated:0});
+$("precio").onchange   = () => {
+  const v = parseFloat($("precio").value);
+  if(isNaN(v) || v < 0){ pintar(); return; }
+  guardar({precioHora:v});
+};
 
-setInterval(() => { $("time").textContent = fmt(elapsed()); }, 250);
+$("login").onclick = async () => {
+  try{
+    await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+  }catch(e){
+    estadoTexto("No se pudo iniciar sesión. Revisa el dominio autorizado.");
+  }
+};
+$("logout").onclick = () => auth.signOut();
+
+auth.onAuthStateChanged(user => {
+  esOwner = !!(user && user.email === OWNER_EMAIL && user.emailVerified);
+  $("login").hidden = !!user;
+  $("logout").hidden = !user;
+  if(esOwner){ $("usuario").textContent = "Sesión: " + user.email; }
+  else if(user){ $("usuario").textContent = "Sesión sin permisos: solo lectura"; }
+  else { $("usuario").textContent = "Solo lectura. Entra con Google para controlar el cronómetro."; }
+  pintar();
+});
 
 ref.on("value", snap => {
   const d = snap.val();
   if(d){
-    estado = {running:!!d.running, startedAt:d.startedAt||0, accumulated:d.accumulated||0};
+    estado = {
+      running: !!d.running,
+      startedAt: d.startedAt || 0,
+      accumulated: d.accumulated || 0,
+      precioHora: typeof d.precioHora === "number" ? d.precioHora : 30
+    };
   }else{
-    estado = {running:false, startedAt:0, accumulated:0};
+    estado = {running:false, startedAt:0, accumulated:0, precioHora:30};
   }
   estadoTexto(estado.running ? "En marcha" : "Parado");
   pintar();
 }, () => estadoTexto("Sin acceso al cronómetro compartido."));
+
+setInterval(() => {
+  $("time").textContent = fmt(elapsed());
+  $("importe").textContent = euros(importe());
+}, 250);
 
 pintar();
 </script>
